@@ -1,0 +1,99 @@
+# Stack de test : reproduction de 42NFE (LDAP authorization info expired)
+# Neo4j Enterprise + OpenLDAP, cache d'auth très court, pas de compte système LDAP.
+
+services:
+
+  ldap:
+    image: osixia/openldap:1.5.0
+    container_name: ldap
+    command: --copy-service
+    environment:
+      LDAP_ORGANISATION: "Example"
+      LDAP_DOMAIN: "example.org"          # => base dc=example,dc=org
+      LDAP_ADMIN_PASSWORD: "admin"        # cn=admin,dc=example,dc=org
+      LDAP_TLS: "false"
+    volumes:
+      - ./ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-bootstrap.ldif:ro
+      - ./ldap/40-acl.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/40-acl.ldif:ro
+    ports:
+      - "${LDAP_PORT:-3389}:389"
+    healthcheck:
+      test: ["CMD", "ldapsearch", "-x", "-H", "ldap://localhost", "-b", "dc=example,dc=org",
+             "-D", "cn=admin,dc=example,dc=org", "-w", "admin", "uid=dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 128m
+    networks:
+      backend:
+    restart: unless-stopped
+
+  neo4j:
+    image: ${NEO4J_IMAGE:-neo4j:5.26-enterprise}
+    container_name: neo4j-ldap
+    depends_on:
+      ldap:
+        condition: service_healthy
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - data:/data
+      - logs:/logs
+    environment:
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*,algo.*,graphql.*
+      NEO4J_apoc_import_file_use__neo4j__config: 'false'
+      NEO4J_apoc_import_file_enabled: 'true'
+      NEO4J_apoc_export_file_enabled: 'true'
+      NEO4JLABS_PLUGINS: '["apoc","graph-data-science"]'
+
+      # Licence d'évaluation (dev uniquement)
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: "eval"
+      NEO4J_AUTH: "neo4j/${NEO4J_ADMIN_PASSWORD:-password}"
+
+      # Convention Docker Neo4j : '.' -> '_' et '_' -> '__'
+      # Natif d'abord (admin neo4j), puis LDAP (utilisateur applicatif 'dev')
+      NEO4J_dbms_security_authentication__providers: "native,ldap"
+      NEO4J_dbms_security_authorization__providers: "native,ldap"
+
+      # --- Connexion LDAP ---
+      NEO4J_dbms_security_ldap_host: "ldap://ldap:389"
+      NEO4J_dbms_security_ldap_authentication_mechanism: "simple"
+      NEO4J_dbms_security_ldap_authentication_user__dn__template: "uid={0},ou=users,dc=example,dc=org"
+
+      # --- Autorisation LDAP ---
+      NEO4J_dbms_security_ldap_authorization_user__search__base: "ou=users,dc=example,dc=org"
+      NEO4J_dbms_security_ldap_authorization_user__search__filter: "(&(objectClass=inetOrgPerson)(uid={0}))"
+      NEO4J_dbms_security_ldap_authorization_group__membership__attributes: "memberOf"
+      NEO4J_dbms_security_ldap_authorization_group__to__role__mapping: '"cn=neo4j-writers,ou=groups,dc=example,dc=org"=publisher;"cn=neo4j-admins,ou=groups,dc=example,dc=org"=admin'
+
+      # CLÉ DU TEST : comme en prod, pas de compte système => le serveur ne peut pas
+      # rafraîchir les droits seul et renvoie AuthorizationExpired (42NFE)
+      NEO4J_dbms_security_ldap_authorization_use__system__account: "false"
+
+      # Cache très court pour reproduire en quelques secondes
+      NEO4J_dbms_security_auth__cache__ttl: "${AUTH_CACHE_TTL:-10s}"
+      NEO4J_dbms_security_auth__cache__use__ttl: "true"
+
+      # Délais LDAP raccourcis pour que les scénarios de panne aboutissent vite
+      NEO4J_dbms_security_ldap_connection__timeout: "5s"
+      NEO4J_dbms_security_ldap_read__timeout: "5s"
+
+      NEO4J_server_memory_heap_max__size: "1G"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+    mem_limit: 2G
+    networks:
+      backend:
+    restart: unless-stopped
+
+volumes:
+  data:
+  logs:
+
+networks:
+  backend:
+    ipam:
+      driver: default

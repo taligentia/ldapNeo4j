@@ -1,0 +1,4 @@
+dn: olcDatabase={1}mdb,cn=config
+changetype: modify
+add: olcAccess
+olcAccess: {2}to dn.subtree="ou=users,dc=example,dc=org" by dn.exact="cn=admin,dc=example,dc=org" write by users read by * break

@@ -1,0 +1,30 @@
+# Chargé au premier démarrage d'OpenLDAP (osixia)
+# Base dc=example,dc=org créée automatiquement par l'image.
+# Ordre important : utilisateurs AVANT groupes, pour que l'overlay memberOf
+# renseigne l'attribut memberOf des utilisateurs.
+
+dn: ou=users,dc=example,dc=org
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+# Utilisateur applicatif
+dn: uid=client,ou=users,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: client
+cn: Dev User
+sn: client
+userPassword: password
+
+dn: cn=neo4j-writers,ou=groups,dc=example,dc=org
+objectClass: groupOfUniqueNames
+cn: neo4j-writers
+uniqueMember: uid=client,ou=users,dc=example,dc=org
+
+dn: cn=neo4j-admins,ou=groups,dc=example,dc=org
+objectClass: groupOfUniqueNames
+cn: neo4j-admins
+uniqueMember: cn=admin,dc=example,dc=org

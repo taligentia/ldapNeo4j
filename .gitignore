@@ -1,0 +1,9 @@
+
+.classpath
+.project
+.settings/
+target/
+
+clientLdapNeo4j/java-client-stacktraces.log
+
+clientLdapNeo4j/logs/
