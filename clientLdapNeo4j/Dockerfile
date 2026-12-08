@@ -15,6 +15,5 @@ WORKDIR /app
 COPY --from=build /src/target/auth-expired-client.jar /app/
 COPY --from=build /src/target/lib /app/lib
 COPY logging.properties /app/
-RUN mkdir /logs
 ENTRYPOINT ["java", "-Djava.util.logging.config.file=/app/logging.properties", \
             "-cp", "/app/auth-expired-client.jar:/app/lib/*", "test.AuthExpiredClient"]
